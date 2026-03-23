@@ -1,0 +1,52 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Crm.Web",
+      "type": "coreclr",
+      "request": "launch",
+      "preLaunchTask": "build",
+      "program": "${workspaceFolder}/src/Crm.Web/bin/Debug/net8.0/Crm.Web.dll",
+      "args": [],
+      "cwd": "${workspaceFolder}/src/Crm.Web",
+      "console": "integratedTerminal",
+      "serverReadyAction": {
+        "action": "openExternally",
+        "pattern": "\\bNow listening on:\\s+(https?://\\S+)"
+      },
+      "env": {
+        "ASPNETCORE_ENVIRONMENT": "Development",
+        "ASPNETCORE_URLS": "http://localhost:5006"
+      }
+    },
+    {
+      "name": "Crm.Web (不建置)",
+      "type": "coreclr",
+      "request": "launch",
+      "program": "${workspaceFolder}/src/Crm.Web/bin/Debug/net8.0/Crm.Web.dll",
+      "args": [],
+      "cwd": "${workspaceFolder}/src/Crm.Web",
+      "console": "integratedTerminal",
+      "serverReadyAction": {
+        "action": "openExternally",
+        "pattern": "\\bNow listening on:\\s+(https?://\\S+)"
+      },
+      "env": {
+        "ASPNETCORE_ENVIRONMENT": "Development",
+        "ASPNETCORE_URLS": "http://localhost:5006"
+      }
+    },
+    {
+      "name": ".NET Core 附加",
+      "type": "coreclr",
+      "request": "attach"
+    },
+    {
+      "name": "Chrome (localhost:5006)",
+      "type": "chrome",
+      "request": "launch",
+      "url": "http://localhost:5006",
+      "webRoot": "${workspaceFolder}/src/Crm.Web/ClientApp"
+    }
+  ]
+}

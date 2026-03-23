@@ -1,0 +1,44 @@
+@page
+@model Crm.Web.Pages.Admin.ProgramsModel
+@{
+    ViewData["Title"] = "疾病計畫設定";
+}
+<h1 class="h3">疾病計畫設定</h1>
+<p class="text-muted small">編輯結案／不收案原因與追蹤里程碑（JSON 陣列）。</p>
+
+<div class="row">
+    <div class="col-md-5">
+        <ul class="list-group">
+            @foreach (var p in Model.Programs)
+            {
+                <li class="list-group-item d-flex justify-content-between align-items-center">
+                    <span>@p.Name <code>@p.Code</code></span>
+                    <a class="btn btn-sm btn-outline-primary" asp-page="/Admin/Programs" asp-route-editId="@p.Id">編輯</a>
+                </li>
+            }
+        </ul>
+    </div>
+    <div class="col-md-7">
+        @if (Model.EditId.HasValue)
+        {
+            <form method="post" asp-page="/Admin/Programs" asp-page-handler="Save">
+                <input type="hidden" asp-for="EditId" />
+                <h5>計畫 ID @Model.EditId</h5>
+                <div class="mb-2">
+                    <label class="form-label">結案原因 JSON</label>
+                    <textarea asp-for="CloseReasonOptionsJson" class="form-control font-monospace" rows="6"></textarea>
+                </div>
+                <div class="mb-2">
+                    <label class="form-label">不收案原因 JSON</label>
+                    <textarea asp-for="RejectReasonOptionsJson" class="form-control font-monospace" rows="6"></textarea>
+                </div>
+                <div class="mb-2">
+                    <label class="form-label">追蹤里程碑 JSON</label>
+                    <textarea asp-for="FollowUpMilestonesJson" class="form-control font-monospace" rows="6"></textarea>
+                </div>
+                <button type="submit" class="btn btn-primary">儲存</button>
+                <a class="btn btn-link" asp-page="/Admin/Programs">取消</a>
+            </form>
+        }
+    </div>
+</div>

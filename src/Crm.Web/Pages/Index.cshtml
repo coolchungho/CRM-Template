@@ -1,0 +1,18 @@
+@page
+@model IndexModel
+@{
+    ViewData["Title"] = "首頁";
+}
+
+<div class="text-center mb-4">
+    <h1 class="display-5">疾病認證個案管理公版</h1>
+    <p class="lead">Razor Pages + Vue 3 + EF Core（SQL Server）</p>
+</div>
+<div class="d-grid gap-2 col-md-6 mx-auto">
+    <a class="btn btn-primary btn-lg" asp-page="/Cases/Index">追蹤紀錄／個案列表（Vue）</a>
+    @if (User.IsInRole("Admin"))
+    {
+        <a class="btn btn-outline-primary" asp-page="/Admin/Programs">疾病計畫後台</a>
+    }
+    <a class="btn btn-outline-secondary" href="/swagger" target="_blank" rel="noopener">Swagger API 文件</a>
+</div>

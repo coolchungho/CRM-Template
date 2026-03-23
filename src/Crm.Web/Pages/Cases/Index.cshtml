@@ -1,0 +1,26 @@
+@page
+@model Crm.Web.Pages.Cases.IndexModel
+@{
+    ViewData["Title"] = "追蹤紀錄／個案列表";
+}
+
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <h1 class="h3 mb-0">OO疾病 追蹤紀錄病人列表</h1>
+    <ul class="nav nav-pills" id="caseListTabs" role="tablist">
+        <li class="nav-item"><button type="button" class="nav-link active" data-tab="tracking">追蹤紀錄</button></li>
+        <li class="nav-item"><button type="button" class="nav-link" data-tab="case">個案管理</button></li>
+        <li class="nav-item"><button type="button" class="nav-link" data-tab="opd">門診紀錄</button></li>
+        <li class="nav-item"><button type="button" class="nav-link" data-tab="plan">追蹤計畫</button></li>
+    </ul>
+</div>
+
+<script>
+  window.__crmConfig = {
+    caseStaff: @( (User.IsInRole("Admin") || User.IsInRole("CaseManager")).ToString().ToLowerInvariant() )
+  };
+</script>
+<div id="crm-app"></div>
+
+@section Scripts {
+    <script type="module" src="~/app/assets/index.js" asp-append-version="true"></script>
+}
