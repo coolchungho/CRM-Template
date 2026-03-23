@@ -1,0 +1,24 @@
+# 依叢集 Ingress Controller 調整（nginx / traefik 等）
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: crm-web
+  annotations:
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - crm.example.com
+      secretName: crm-tls
+  rules:
+    - host: crm.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: crm-web
+                port:
+                  number: 80

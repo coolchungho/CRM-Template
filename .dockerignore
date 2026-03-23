@@ -1,0 +1,13 @@
+**/.git
+**/.vs
+**/bin
+**/obj
+**/node_modules
+**/ClientApp/node_modules
+**/*.user
+**/wwwroot/app/assets
+**/.env
+**/.env.*
+**/TestResults
+**/*.md
+!README.md
