@@ -130,7 +130,6 @@ const programId = ref<number | ''>('')
 const status = ref<string>('')
 /** 追蹤紀錄：回覆狀態（IntakeReplyStatus） */
 const replyStatus = ref<string>('')
-const filterReplyNote = ref('')
 /** 追蹤紀錄頁籤專用 */
 const filterChartNumber = ref('')
 const filterPatientName = ref('')
@@ -257,6 +256,49 @@ function formatTriggerCondition(c: CaseRow): string {
   return '—'
 }
 
+/**
+ * 疾病計畫 Code → 徽章背景色（與種子 DiseaseProgram.Code 對應）。
+ * 務必使用 `bg-*` + `text-dark`（必要時）；勿用 `text-bg-*`（Bootstrap 5.2+ 才有，專案為 lib/bootstrap 5.1 無此類別）。
+ */
+function programBadgeClass(programCode: string): string {
+  const map: Record<string, string> = {
+    PAIN_CARE: 'bg-primary',
+    JOINT_REPLACEMENT: 'bg-success',
+    TBI: 'bg-info text-dark',
+    DEMENTIA: 'bg-warning text-dark',
+  }
+  return map[programCode] ?? 'bg-secondary'
+}
+
+/** 由 Index.cshtml 的 __crmConfig.externalUrls 設定；可用佔位：{chartNumber}、{enrollmentNumber}、{id} */
+function expandExternalUrlTemplate(tpl: string, c: CaseRow): string | null {
+  const t = tpl.trim()
+  if (!t) return null
+  const href = t
+    .replaceAll('{chartNumber}', encodeURIComponent(c.chartNumber ?? ''))
+    .replaceAll('{enrollmentNumber}', encodeURIComponent(c.enrollmentNumber ?? ''))
+    .replaceAll('{id}', String(c.id))
+  return href.length ? href : null
+}
+
+/** 每列只呼叫一次：讀取設定並展開三個外部連結，避免 v-if 與 :href 重複計算 */
+function externalShortcutHrefs(c: CaseRow): {
+  ehr: string | null
+  report: string | null
+  patientHome: string | null
+} {
+  if (typeof window === 'undefined') {
+    return { ehr: null, report: null, patientHome: null }
+  }
+  const urls = (window as unknown as { __crmConfig?: { externalUrls?: Record<string, string> } }).__crmConfig
+    ?.externalUrls
+  return {
+    ehr: expandExternalUrlTemplate(urls?.ehr ?? '', c),
+    report: expandExternalUrlTemplate(urls?.report ?? '', c),
+    patientHome: expandExternalUrlTemplate(urls?.patientHome ?? '', c),
+  }
+}
+
 function filterValidCriteria(arr: unknown): IntakeCriterion[] {
   if (!Array.isArray(arr)) return []
   return arr.filter(
@@ -328,8 +370,6 @@ async function loadCases() {
     if (activeTab.value === 'case') q.set('enrolledOnly', 'true')
     else if (activeTab.value === 'tracking') {
       if (replyStatus.value) q.set('intakeReplyStatus', replyStatus.value)
-      const rn = filterReplyNote.value.trim()
-      if (rn) q.set('intakeReplyNote', rn)
     } else if (status.value) q.set('status', status.value)
     if (activeTab.value === 'tracking') {
       const cn = filterChartNumber.value.trim()
@@ -554,7 +594,6 @@ onMounted(async () => {
 
 function clearTrackingFilters() {
   replyStatus.value = ''
-  filterReplyNote.value = ''
   filterChartNumber.value = ''
   filterPatientName.value = ''
   filterAdmissionFrom.value = ''
@@ -568,7 +607,6 @@ watch(
     programId,
     status,
     replyStatus,
-    filterReplyNote,
     activeTab,
     filterChartNumber,
     filterPatientName,
@@ -643,16 +681,6 @@ watch(
           type="search"
           class="form-control form-control-sm"
           placeholder="部分比對"
-          autocomplete="off"
-        />
-      </div>
-      <div class="col-xl-2 col-md-4 col-sm-6">
-        <label class="form-label">備註</label>
-        <input
-          v-model="filterReplyNote"
-          type="search"
-          class="form-control form-control-sm"
-          placeholder="回覆備註部分比對"
           autocomplete="off"
         />
       </div>
@@ -741,7 +769,10 @@ watch(
       <table class="table table-sm table-hover align-middle">
         <thead class="table-light">
           <tr v-if="activeTab === 'tracking'">
-            <th>收案編號</th>
+            <th style="min-width: 8.5rem">
+              收案編號
+              <div class="fw-normal small text-muted mt-1">EHR／報告／首頁</div>
+            </th>
             <th>病歷號／姓名</th>
             <th>性別／年齡</th>
             <th>病人來源<br /><span class="fw-normal small">(門、急、住)</span></th>
@@ -756,7 +787,10 @@ watch(
             <th class="text-nowrap">操作</th>
           </tr>
           <tr v-else>
-            <th>收案編號</th>
+            <th style="min-width: 8.5rem">
+              收案編號
+              <div class="fw-normal small text-muted mt-1">EHR／報告／首頁</div>
+            </th>
             <th>病歷號</th>
             <th>姓名</th>
             <th>案件類別</th>
@@ -768,7 +802,64 @@ watch(
         <tbody>
           <tr v-for="c in cases" :key="c.id">
             <template v-if="activeTab === 'tracking'">
-              <td class="text-nowrap">{{ c.enrollmentNumber }}</td>
+              <td class="small">
+                <div class="text-nowrap fw-medium">{{ c.enrollmentNumber }}</div>
+                <div class="d-flex flex-wrap gap-1 mt-1" role="group" aria-label="外部捷徑">
+                  <template v-for="h in [externalShortcutHrefs(c)]" :key="'ext-' + c.id">
+                    <a
+                      v-if="h.ehr"
+                      class="btn btn-sm btn-outline-primary rounded-circle px-0 crm-ext-round"
+                      :href="h.ehr"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      >EHR</a
+                    >
+                    <button
+                      v-else
+                      type="button"
+                      class="btn btn-sm btn-outline-primary rounded-circle px-0 crm-ext-round"
+                      disabled
+                      title="請設定 __crmConfig.externalUrls.ehr"
+                    >
+                      EHR
+                    </button>
+                    <a
+                      v-if="h.report"
+                      class="btn btn-sm btn-outline-success rounded-circle px-0 crm-ext-round"
+                      :href="h.report"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      >報告</a
+                    >
+                    <button
+                      v-else
+                      type="button"
+                      class="btn btn-sm btn-outline-success rounded-circle px-0 crm-ext-round"
+                      disabled
+                      title="請設定 __crmConfig.externalUrls.report"
+                    >
+                      報告
+                    </button>
+                    <a
+                      v-if="h.patientHome"
+                      class="btn btn-sm btn-outline-info rounded-pill crm-ext-round-wide"
+                      :href="h.patientHome"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      >病人首頁</a
+                    >
+                    <button
+                      v-else
+                      type="button"
+                      class="btn btn-sm btn-outline-info rounded-pill crm-ext-round-wide"
+                      disabled
+                      title="請設定 __crmConfig.externalUrls.patientHome"
+                    >
+                      病人首頁
+                    </button>
+                  </template>
+                </div>
+              </td>
               <td class="small">
                 <div>{{ c.chartNumber || '—' }}</div>
                 <div class="text-muted">{{ c.patientName || '—' }}</div>
@@ -777,7 +868,9 @@ watch(
               <td class="text-center text-nowrap">{{ formatEncounterSourceShort(c.latestEncounterSource) }}</td>
               <td class="small text-nowrap">{{ formatEncounterPeriod(c) }}</td>
               <td class="small">{{ formatAttendingPhysician(c) }}</td>
-              <td><span class="badge bg-secondary badge-program">{{ c.programName }}</span></td>
+              <td>
+                <span class="badge badge-program" :class="programBadgeClass(c.programCode)">{{ c.programName }}</span>
+              </td>
               <td class="small text-break" style="max-width: 10rem">{{ formatTriggerCondition(c) }}</td>
               <td class="small">{{ c.caseManagerName?.trim() || '—' }}</td>
               <td class="small text-break" style="max-width: 10rem">{{ c.followUpNote?.trim() || '—' }}</td>
@@ -805,10 +898,69 @@ watch(
               </td>
             </template>
             <template v-else>
-              <td>{{ c.enrollmentNumber }}</td>
+              <td class="small">
+                <div class="text-nowrap fw-medium">{{ c.enrollmentNumber }}</div>
+                <div class="d-flex flex-wrap gap-1 mt-1" role="group" aria-label="外部捷徑">
+                  <template v-for="h in [externalShortcutHrefs(c)]" :key="'ext-' + c.id">
+                    <a
+                      v-if="h.ehr"
+                      class="btn btn-sm btn-outline-primary rounded-circle px-0 crm-ext-round"
+                      :href="h.ehr"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      >EHR</a
+                    >
+                    <button
+                      v-else
+                      type="button"
+                      class="btn btn-sm btn-outline-primary rounded-circle px-0 crm-ext-round"
+                      disabled
+                      title="請設定 __crmConfig.externalUrls.ehr"
+                    >
+                      EHR
+                    </button>
+                    <a
+                      v-if="h.report"
+                      class="btn btn-sm btn-outline-success rounded-circle px-0 crm-ext-round"
+                      :href="h.report"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      >報告</a
+                    >
+                    <button
+                      v-else
+                      type="button"
+                      class="btn btn-sm btn-outline-success rounded-circle px-0 crm-ext-round"
+                      disabled
+                      title="請設定 __crmConfig.externalUrls.report"
+                    >
+                      報告
+                    </button>
+                    <a
+                      v-if="h.patientHome"
+                      class="btn btn-sm btn-outline-info rounded-pill crm-ext-round-wide"
+                      :href="h.patientHome"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      >病人首頁</a
+                    >
+                    <button
+                      v-else
+                      type="button"
+                      class="btn btn-sm btn-outline-info rounded-pill crm-ext-round-wide"
+                      disabled
+                      title="請設定 __crmConfig.externalUrls.patientHome"
+                    >
+                      病人首頁
+                    </button>
+                  </template>
+                </div>
+              </td>
               <td>{{ c.chartNumber }}</td>
               <td>{{ c.patientName }}</td>
-              <td><span class="badge bg-secondary badge-program">{{ c.programName }}</span></td>
+              <td>
+                <span class="badge badge-program" :class="programBadgeClass(c.programCode)">{{ c.programName }}</span>
+              </td>
               <td>{{ statusLabel[c.status] ?? c.status }}</td>
               <td>{{ c.followUpFlag ? '是' : '否' }}</td>
               <td class="text-nowrap">
@@ -1068,3 +1220,30 @@ watch(
     </div>
   </div>
 </template>
+
+<style scoped>
+/* 外部捷徑：EHR／報告為正圓；病人首頁為同高度之圓角膠囊（字較多） */
+.crm-ext-round {
+  width: 2.35rem;
+  height: 2.35rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.65rem;
+  line-height: 1.05;
+  padding: 0 !important;
+  text-align: center;
+}
+.crm-ext-round-wide {
+  height: 2.35rem;
+  min-width: 4.5rem;
+  max-width: 5.5rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.62rem;
+  line-height: 1.15;
+  padding: 0 0.35rem !important;
+  text-align: center;
+}
+</style>

@@ -21,7 +21,6 @@ public class CasesController : ControllerBase
         [FromQuery] int? diseaseProgramId,
         [FromQuery] CaseStatus? status,
         [FromQuery] IntakeReplyStatus? intakeReplyStatus,
-        [FromQuery] string? intakeReplyNote,
         [FromQuery] string? chartNumber,
         [FromQuery] string? patientName,
         [FromQuery] DateTime? admissionDateFrom,
@@ -38,11 +37,6 @@ public class CasesController : ControllerBase
         if (enrolledOnly) q = q.Where(c => c.Status == CaseStatus.Enrolled);
         else if (intakeReplyStatus.HasValue) q = q.Where(c => c.IntakeReplyStatus == intakeReplyStatus);
         else if (status.HasValue) q = q.Where(c => c.Status == status);
-        if (!string.IsNullOrWhiteSpace(intakeReplyNote))
-        {
-            var note = intakeReplyNote.Trim();
-            q = q.Where(c => c.IntakeReplyNote != null && c.IntakeReplyNote.Contains(note));
-        }
         if (!string.IsNullOrWhiteSpace(chartNumber)) q = q.Where(c => c.ChartNumber != null && c.ChartNumber.Contains(chartNumber));
         if (!string.IsNullOrWhiteSpace(patientName))
         {

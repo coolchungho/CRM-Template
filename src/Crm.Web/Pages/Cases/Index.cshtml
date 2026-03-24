@@ -16,7 +16,12 @@
 
 <script>
   window.__crmConfig = {
-    caseStaff: @( (User.IsInRole("Admin") || User.IsInRole("CaseManager")).ToString().ToLowerInvariant() )
+    caseStaff: @( (User.IsInRole("Admin") || User.IsInRole("CaseManager")).ToString().ToLowerInvariant() ),
+    externalUrls: {
+      ehr: '',
+      report: '',
+      patientHome: ''
+    }
   };
 </script>
 <div id="crm-app"></div>
