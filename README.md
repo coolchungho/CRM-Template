@@ -42,6 +42,13 @@ npm run build
 - 四個疾病計畫：**疼痛照護**（PAIN_CARE）、**關節置換**（JOINT_REPLACEMENT）、**創傷性腦損傷**（TBI）、**失智症**（DEMENTIA）
 - 一筆示範個案（疼痛照護）與一筆訪視紀錄
 
+## 案件列表頁（`/Cases`）前端組態
+
+Razor 頁面 `Pages/Cases/Index.cshtml` 會注入 `window.__crmConfig`：
+
+- `caseStaff`：是否為個管／管理員（顯示「變更收案狀態」等操作）。
+- `externalUrls`：`ehr`、`report`、`patientHome` 為 URL 字串模板，可含佔位 `{chartNumber}`、`{enrollmentNumber}`、`{id}`；用於列表「收案編號」欄之 EHR／報告／病人首頁捷徑。未填則對應按鈕為 disabled。
+
 ## 環境變數與連線
 
 - `ConnectionStrings:DefaultConnection`：在 `appsettings.json` 或環境變數 `ConnectionStrings__DefaultConnection` 覆寫。
