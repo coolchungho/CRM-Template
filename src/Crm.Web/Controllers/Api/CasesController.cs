@@ -36,8 +36,11 @@ public class CasesController : ControllerBase
         if (diseaseProgramId.HasValue) q = q.Where(c => c.DiseaseProgramId == diseaseProgramId);
         if (enrolledOnly)
         {
-            q = q.Where(c => c.Status == CaseStatus.Enrolled);
-            if (intakeReplyStatus.HasValue) q = q.Where(c => c.IntakeReplyStatus == intakeReplyStatus);
+            // 個案管理：預設僅「收案」；若帶入 status 則依個案狀態篩選（不使用 intakeReplyStatus）
+            if (status.HasValue)
+                q = q.Where(c => c.Status == status.Value);
+            else
+                q = q.Where(c => c.Status == CaseStatus.Enrolled);
         }
         else if (intakeReplyStatus.HasValue) q = q.Where(c => c.IntakeReplyStatus == intakeReplyStatus);
         else if (status.HasValue) q = q.Where(c => c.Status == status);
