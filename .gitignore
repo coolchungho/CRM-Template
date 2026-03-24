@@ -4,3 +4,8 @@ obj/
 *.user
 node_modules/
 src/Crm.Web/wwwroot/app/
+
+# Playwright（tests/e2e）
+tests/e2e/test-results/
+tests/e2e/playwright-report/
+tests/e2e/blob-report/
