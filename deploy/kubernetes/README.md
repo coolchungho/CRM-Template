@@ -2,7 +2,7 @@
 
 ## 應用程式調整（已內建於程式）
 
-- **Forwarded headers**：辨識 Ingress 傳入的 `X-Forwarded-Proto`，HTTPS 在入口終止時 Cookie／重新導向可正常運作。
+- **Forwarded headers**：僅當設定 **`ForwardedHeaders:TrustedNetworks`**（CIDR，例如叢集／入口所在網段）或 **`ForwardedHeaders:TrustedProxies`**（明確代理 IP）時，才會信任 `X-Forwarded-*`；未設定時僅信任本機預設，避免任意客戶端偽造。佈署於 Ingress 後方時請務必設定信任網段（宜盡量縮小範圍）。
 - **健康檢查**：
   - `GET /health/live`：存活探測（僅程序本身）。
   - `GET /health/ready`：就緒探測（含 SQL Server 連線）。
@@ -15,6 +15,15 @@
 ```text
 ConnectionStrings__DefaultConnection
 ```
+
+**Ingress 範例**（依實際 VPC／節點網段調整，勿使用過大的 0.0.0.0/0）：
+
+```text
+ForwardedHeaders__TrustedNetworks__0=10.0.0.0/8
+ForwardedHeaders__TrustedNetworks__1=172.16.0.0/12
+```
+
+或於 ConfigMap／`appsettings.Production.json` 設定 `ForwardedHeaders:TrustedNetworks` 陣列。
 
 ## 建置映像
 

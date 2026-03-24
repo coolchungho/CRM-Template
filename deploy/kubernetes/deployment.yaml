@@ -31,6 +31,9 @@ spec:
                 secretKeyRef:
                   name: crm-secrets
                   key: connection-string
+            # 必須設定信任代理網段，X-Forwarded-* 才會生效（請改為實際 Ingress／節點網段）
+            # - name: ForwardedHeaders__TrustedNetworks__0
+            #   value: "10.0.0.0/8"
           livenessProbe:
             httpGet:
               path: /health/live
