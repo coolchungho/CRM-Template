@@ -256,53 +256,6 @@ const visitForm = ref({
   assessmentPayloadJson: '',
 })
 
-function resetVisitForm() {
-  visitForm.value = {
-    visitDate: isoToDatetimeLocal(new Date().toISOString()) || '',
-    visitMode: 'InPerson',
-    phase: 'PreDischarge',
-    scheduleNextFollowUp: false,
-    nextFollowUpAt: '',
-    intervieweesJson: '',
-    primaryCaregiver: '',
-    assessmentPayloadJson: '',
-  }
-}
-
-function openVisitEditScreen() {
-  resetVisitForm()
-  modalTab.value = 'visit'
-}
-
-async function submitVisitRecord() {
-  if (!modalCase.value) return
-  visitFormSaving.value = true
-  err.value = null
-  try {
-    const vd = datetimeLocalToIso(visitForm.value.visitDate) ?? new Date().toISOString()
-    const nfu = datetimeLocalToIso(visitForm.value.nextFollowUpAt ?? '')
-    await fetchJson<VisitDto>(`/api/cases/${modalCase.value.id}/visits`, {
-      method: 'POST',
-      body: JSON.stringify({
-        visitDate: vd,
-        visitMode: visitForm.value.visitMode,
-        phase: visitForm.value.phase,
-        scheduleNextFollowUp: visitForm.value.scheduleNextFollowUp,
-        nextFollowUpAt: visitForm.value.scheduleNextFollowUp ? nfu ?? null : null,
-        intervieweesJson: visitForm.value.intervieweesJson.trim() || null,
-        primaryCaregiver: visitForm.value.primaryCaregiver.trim() || null,
-        assessmentPayloadJson: visitForm.value.assessmentPayloadJson.trim() || null,
-      }),
-    })
-    modalVisits.value = await fetchJson<VisitDto[]>(`/api/cases/${modalCase.value.id}/visits`)
-    modalTab.value = 'course'
-  } catch (e: unknown) {
-    err.value = e instanceof Error ? e.message : '新增訪視失敗'
-  } finally {
-    visitFormSaving.value = false
-  }
-}
-
 const createModalOpen = ref(false)
 const createSaving = ref(false)
 /** 自「個案管理」手動新增成功後，切換至追蹤紀錄時顯示之提示 */
@@ -679,6 +632,7 @@ async function openCase(id: number) {
 function closeModal() {
   modalOpen.value = false
   modalCase.value = null
+  modalTab.value = 'basic'
   Object.assign(modalRejectReasonFlags, defaultRejectReasonFlags())
   modalRejectReasonNote.value = ''
   modalVisits.value = []
@@ -703,6 +657,53 @@ function datetimeLocalToIso(s: string): string | undefined {
   const d = new Date(t)
   if (Number.isNaN(d.getTime())) return undefined
   return d.toISOString()
+}
+
+function resetVisitForm() {
+  visitForm.value = {
+    visitDate: isoToDatetimeLocal(new Date().toISOString()) || '',
+    visitMode: 'InPerson',
+    phase: 'PreDischarge',
+    scheduleNextFollowUp: false,
+    nextFollowUpAt: '',
+    intervieweesJson: '',
+    primaryCaregiver: '',
+    assessmentPayloadJson: '',
+  }
+}
+
+function openVisitEditScreen() {
+  resetVisitForm()
+  modalTab.value = 'visit'
+}
+
+async function submitVisitRecord() {
+  if (!modalCase.value) return
+  visitFormSaving.value = true
+  err.value = null
+  try {
+    const vd = datetimeLocalToIso(visitForm.value.visitDate) ?? new Date().toISOString()
+    const nfu = datetimeLocalToIso(visitForm.value.nextFollowUpAt ?? '')
+    await fetchJson<VisitDto>(`/api/cases/${modalCase.value.id}/visits`, {
+      method: 'POST',
+      body: JSON.stringify({
+        visitDate: vd,
+        visitMode: visitForm.value.visitMode,
+        phase: visitForm.value.phase,
+        scheduleNextFollowUp: visitForm.value.scheduleNextFollowUp,
+        nextFollowUpAt: visitForm.value.scheduleNextFollowUp ? nfu ?? null : null,
+        intervieweesJson: visitForm.value.intervieweesJson.trim() || null,
+        primaryCaregiver: visitForm.value.primaryCaregiver.trim() || null,
+        assessmentPayloadJson: visitForm.value.assessmentPayloadJson.trim() || null,
+      }),
+    })
+    modalVisits.value = await fetchJson<VisitDto[]>(`/api/cases/${modalCase.value.id}/visits`)
+    modalTab.value = 'course'
+  } catch (e: unknown) {
+    err.value = e instanceof Error ? e.message : '新增訪視失敗'
+  } finally {
+    visitFormSaving.value = false
+  }
 }
 
 async function openStatusModal(c: CaseRow) {
@@ -1437,6 +1438,16 @@ watch(
               <li class="nav-item">
                 <button class="nav-link" :class="{ active: modalTab === 'course' }" type="button" @click="modalTab = 'course'">病程紀錄</button>
               </li>
+              <li class="nav-item">
+                <button
+                  class="nav-link"
+                  :class="{ active: modalTab === 'visit' }"
+                  type="button"
+                  @click="openVisitEditScreen"
+                >
+                  訪視紀錄
+                </button>
+              </li>
             </ul>
 
             <div v-show="modalTab === 'basic'">
@@ -1552,7 +1563,17 @@ watch(
                 </li>
                 <li v-if="!modalEncounters.length" class="list-group-item text-muted">尚無就醫紀錄</li>
               </ul>
-              <h6>訪視紀錄</h6>
+              <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                <h6 class="mb-0">訪視紀錄</h6>
+                <button
+                  v-if="caseStaff"
+                  type="button"
+                  class="btn btn-sm btn-outline-primary"
+                  @click="openVisitEditScreen"
+                >
+                  新增訪視記錄
+                </button>
+              </div>
               <ul class="list-group mb-3">
                 <li v-for="v in modalVisits" :key="v.id" class="list-group-item small">
                   {{ v.visitDate?.slice(0, 10) }} ｜ {{ v.visitMode }} ｜ {{ v.phase }}
@@ -1561,10 +1582,101 @@ watch(
                 <li v-if="!modalVisits.length" class="list-group-item text-muted">尚無訪視資料</li>
               </ul>
             </div>
+
+            <div v-show="modalTab === 'visit'">
+              <h6 class="mb-3">訪視紀錄 — 新增</h6>
+              <p class="small text-muted mb-3">
+                收案編號 {{ modalCase.enrollmentNumber }}
+                <span v-if="modalCase.chartNumber">｜ 病歷號 {{ modalCase.chartNumber }}</span>
+              </p>
+              <div class="row g-2">
+                <div class="col-md-4">
+                  <label class="form-label">訪視日期時間 <span class="text-danger">*</span></label>
+                  <input v-model="visitForm.visitDate" type="datetime-local" class="form-control form-control-sm" />
+                </div>
+                <div class="col-md-4">
+                  <label class="form-label">訪視方式</label>
+                  <select v-model="visitForm.visitMode" class="form-select form-select-sm">
+                    <option value="InPerson">面訪</option>
+                    <option value="Phone">電話</option>
+                    <option value="Other">其他</option>
+                  </select>
+                </div>
+                <div class="col-md-4">
+                  <label class="form-label">追蹤階段</label>
+                  <select v-model="visitForm.phase" class="form-select form-select-sm">
+                    <option value="PreDischarge">出院前</option>
+                    <option value="PostDischarge30d">出院後30日</option>
+                    <option value="PostDischarge90d">出院後90日</option>
+                    <option value="Other">其他</option>
+                  </select>
+                </div>
+                <div class="col-12 col-md-6">
+                  <div class="form-check mb-2">
+                    <input
+                      id="crm-visit-next"
+                      v-model="visitForm.scheduleNextFollowUp"
+                      type="checkbox"
+                      class="form-check-input"
+                    />
+                    <label class="form-check-label" for="crm-visit-next">預約下次追蹤</label>
+                  </div>
+                  <label class="form-label">下次追蹤時間</label>
+                  <input
+                    v-model="visitForm.nextFollowUpAt"
+                    type="datetime-local"
+                    class="form-control form-control-sm"
+                    :disabled="!visitForm.scheduleNextFollowUp"
+                  />
+                </div>
+                <div class="col-md-6">
+                  <label class="form-label">主要照護者</label>
+                  <input v-model="visitForm.primaryCaregiver" class="form-control form-control-sm" autocomplete="off" />
+                </div>
+                <div class="col-12">
+                  <label class="form-label">訪視對象（JSON，選填）</label>
+                  <textarea
+                    v-model="visitForm.intervieweesJson"
+                    class="form-control form-control-sm font-monospace"
+                    rows="2"
+                    placeholder='例如 [{"role":"病人"}]'
+                  ></textarea>
+                </div>
+                <div class="col-12">
+                  <label class="form-label">評估／紀錄內容（JSON 或文字）</label>
+                  <textarea
+                    v-model="visitForm.assessmentPayloadJson"
+                    class="form-control form-control-sm font-monospace"
+                    rows="4"
+                    placeholder="主訴、評估摘要等"
+                  ></textarea>
+                </div>
+              </div>
+              <div class="d-flex flex-wrap gap-2 mt-3">
+                <button type="button" class="btn btn-outline-secondary btn-sm" @click="modalTab = 'course'">返回病程紀錄</button>
+                <button
+                  v-if="caseStaff"
+                  type="button"
+                  class="btn btn-primary btn-sm"
+                  :disabled="visitFormSaving"
+                  @click="submitVisitRecord"
+                >
+                  {{ visitFormSaving ? '儲存中…' : '儲存訪視紀錄' }}
+                </button>
+              </div>
+            </div>
           </div>
           <div class="modal-footer">
             <button type="button" class="btn btn-secondary" @click="closeModal">關閉</button>
-            <button type="button" class="btn btn-primary" :disabled="saving" @click="saveCasePatch">儲存收案基本資料</button>
+            <button
+              v-if="modalTab === 'basic'"
+              type="button"
+              class="btn btn-primary"
+              :disabled="saving"
+              @click="saveCasePatch"
+            >
+              儲存收案基本資料
+            </button>
           </div>
         </div>
       </div>
