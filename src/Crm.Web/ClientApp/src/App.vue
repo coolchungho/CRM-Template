@@ -53,6 +53,9 @@ interface CaseRow {
   latestEncounterPhysicianName?: string | null
   latestEncounterDiagnosisText?: string | null
   latestEncounterIcdCode?: string | null
+  enrolledAt?: string | null
+  closedAt?: string | null
+  closedReasonCode?: string | null
 }
 
 interface Paged<T> {
@@ -130,14 +133,14 @@ const programId = ref<number | ''>('')
 const status = ref<string>('')
 /** 追蹤紀錄：回覆狀態（IntakeReplyStatus） */
 const replyStatus = ref<string>('')
-/** 追蹤紀錄頁籤專用 */
+/** 追蹤紀錄／個案管理：進階篩選 */
 const filterChartNumber = ref('')
 const filterPatientName = ref('')
 const filterAdmissionFrom = ref('')
 const filterAdmissionTo = ref('')
 const filterOpdFrom = ref('')
 const filterOpdTo = ref('')
-/** 追蹤紀錄：顯示「專案收案條件」（臨床條件固定顯示） */
+/** 追蹤紀錄／個案管理：顯示「專案收案條件」（臨床條件固定顯示） */
 const showProgramIntakeConditions = ref(false)
 const loading = ref(false)
 const err = ref<string | null>(null)
@@ -164,6 +167,8 @@ const saving = ref(false)
 
 const createModalOpen = ref(false)
 const createSaving = ref(false)
+/** 自「個案管理」手動新增成功後，切換至追蹤紀錄時顯示之提示 */
+const createRedirectNotice = ref('')
 const createForm = ref({
   diseaseProgramId: '' as number | '',
   patientName: '',
@@ -256,6 +261,25 @@ function formatTriggerCondition(c: CaseRow): string {
   return '—'
 }
 
+/** 個案清單：結案時間＋原因代碼（若有） */
+function formatCloseInfo(c: CaseRow): string {
+  if (!c.closedAt) return '—'
+  const date = formatDateTimeZh(c.closedAt)
+  const reason = c.closedReasonCode?.trim()
+  if (reason) return `${date}（${reason}）`
+  return date
+}
+
+/** 個案清單：追蹤註記（旗標／日期／備註） */
+function formatTrackingNoteColumn(c: CaseRow): string {
+  const parts: string[] = []
+  if (c.followUpFlag) parts.push('追蹤')
+  if (c.followUpDate) parts.push(`預定 ${formatDateOnly(c.followUpDate)}`)
+  const note = c.followUpNote?.trim()
+  if (note) parts.push(note)
+  return parts.length ? parts.join('；') : '—'
+}
+
 /**
  * 疾病計畫 Code → 徽章背景色（與種子 DiseaseProgram.Code 對應）。
  * 務必使用 `bg-*` + `text-dark`（必要時）；勿用 `text-bg-*`（Bootstrap 5.2+ 才有，專案為 lib/bootstrap 5.1 無此類別）。
@@ -344,13 +368,18 @@ function criteriaBlocksFor(kind: 'clinical' | 'program') {
   return p ? [{ programName: p.name, items: parseCriteriaList(p.metadata, kind) }] : []
 }
 
+const showCriteriaReferencePanels = computed(
+  () => activeTab.value === 'tracking' || activeTab.value === 'case',
+)
+
 const clinicalCriteriaBlocks = computed(() => {
-  if (activeTab.value !== 'tracking') return [] as { programName: string; items: IntakeCriterion[] }[]
+  if (!showCriteriaReferencePanels.value)
+    return [] as { programName: string; items: IntakeCriterion[] }[]
   return criteriaBlocksFor('clinical')
 })
 
 const programCriteriaBlocks = computed(() => {
-  if (activeTab.value !== 'tracking' || !showProgramIntakeConditions.value)
+  if (!showCriteriaReferencePanels.value || !showProgramIntakeConditions.value)
     return [] as { programName: string; items: IntakeCriterion[] }[]
   return criteriaBlocksFor('program')
 })
@@ -367,11 +396,13 @@ async function loadCases() {
     q.set('page', String(page.value))
     q.set('pageSize', String(pageSize))
     if (programId.value !== '') q.set('diseaseProgramId', String(programId.value))
-    if (activeTab.value === 'case') q.set('enrolledOnly', 'true')
-    else if (activeTab.value === 'tracking') {
+    if (activeTab.value === 'case') {
+      q.set('enrolledOnly', 'true')
+      if (replyStatus.value) q.set('intakeReplyStatus', replyStatus.value)
+    } else if (activeTab.value === 'tracking') {
       if (replyStatus.value) q.set('intakeReplyStatus', replyStatus.value)
     } else if (status.value) q.set('status', status.value)
-    if (activeTab.value === 'tracking') {
+    if (activeTab.value === 'tracking' || activeTab.value === 'case') {
       const cn = filterChartNumber.value.trim()
       if (cn) q.set('chartNumber', cn)
       const pn = filterPatientName.value.trim()
@@ -393,6 +424,7 @@ async function loadCases() {
 
 function openCreateModal() {
   err.value = null
+  createRedirectNotice.value = ''
   createForm.value = {
     diseaseProgramId: programId.value === '' ? '' : programId.value,
     patientName: '',
@@ -404,6 +436,15 @@ function openCreateModal() {
 
 function closeCreateModal() {
   createModalOpen.value = false
+}
+
+function setActiveTab(t: 'tracking' | 'case' | 'opd' | 'plan') {
+  activeTab.value = t
+  document.querySelectorAll('#caseListTabs [data-tab]').forEach((btn) => {
+    const el = btn as HTMLElement
+    if (el.dataset.tab === t) el.classList.add('active')
+    else el.classList.remove('active')
+  })
 }
 
 async function submitCreateCase() {
@@ -421,6 +462,7 @@ async function submitCreateCase() {
   }
   createSaving.value = true
   err.value = null
+  createRedirectNotice.value = ''
   try {
     await fetchJson<CaseDetail>('/api/cases', {
       method: 'POST',
@@ -431,8 +473,18 @@ async function submitCreateCase() {
         phone1: createForm.value.phone1.trim() || null,
       }),
     })
+    const wasCaseTab = activeTab.value === 'case'
     closeCreateModal()
-    await loadCases()
+    if (wasCaseTab) {
+      setActiveTab('tracking')
+      createRedirectNotice.value =
+        '已建立個案（待收案）。已切換至「追蹤紀錄」以顯示新筆；收案後將出現於「個案管理」。'
+      window.setTimeout(() => {
+        createRedirectNotice.value = ''
+      }, 10000)
+    } else {
+      await loadCases()
+    }
   } catch (e: unknown) {
     err.value = e instanceof Error ? e.message : '新增個案失敗'
   } finally {
@@ -571,7 +623,8 @@ async function saveCasePatch() {
 }
 
 const tabHint = computed(() => {
-  if (activeTab.value === 'case') return '（僅列已收案；待收案請至「追蹤紀錄」確認收案）'
+  if (activeTab.value === 'case')
+    return '（僅列已收案；篩選與追蹤紀錄相同；待收案請至「追蹤紀錄」確認收案）'
   if (activeTab.value === 'opd') return '（門診紀錄：MVP 顯示與追蹤紀錄相同列表）'
   if (activeTab.value === 'plan') return '（追蹤計畫：可依出院里程碑擴充）'
   if (activeTab.value === 'tracking')
@@ -583,9 +636,7 @@ onMounted(async () => {
   document.querySelectorAll('#caseListTabs [data-tab]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const t = (btn as HTMLElement).dataset.tab as typeof activeTab.value
-      activeTab.value = t
-      document.querySelectorAll('#caseListTabs .nav-link').forEach((x) => x.classList.remove('active'))
-      btn.classList.add('active')
+      setActiveTab(t)
     })
   })
   await loadPrograms()
@@ -625,6 +676,7 @@ watch(
 <template>
   <div class="crm-root">
     <p v-if="err" class="alert alert-danger">{{ err }}</p>
+    <p v-if="createRedirectNotice" class="alert alert-success py-2 mb-3">{{ createRedirectNotice }}</p>
     <div class="row g-2 mb-3 align-items-end">
       <div class="col-md-3">
         <label class="form-label">案件類別</label>
@@ -633,16 +685,19 @@ watch(
           <option v-for="p in programs" :key="p.id" :value="p.id">{{ p.name }}</option>
         </select>
       </div>
-      <div v-if="activeTab !== 'case'" class="col-md-3">
-        <label class="form-label">{{ activeTab === 'tracking' ? '回覆狀態' : '個案狀態' }}</label>
-        <select v-if="activeTab === 'tracking'" v-model="replyStatus" class="form-select form-select-sm">
+      <div v-if="activeTab === 'tracking' || activeTab === 'case'" class="col-md-3">
+        <label class="form-label">回覆狀態</label>
+        <select v-model="replyStatus" class="form-select form-select-sm">
           <option value="">全部</option>
           <option value="Enrolled">收案</option>
           <option value="PendingIntake">待收案</option>
           <option value="NotEligible">不符合收案條件</option>
           <option value="Other">其他</option>
         </select>
-        <select v-else v-model="status" class="form-select form-select-sm">
+      </div>
+      <div v-else class="col-md-3">
+        <label class="form-label">個案狀態</label>
+        <select v-model="status" class="form-select form-select-sm">
           <option value="">全部</option>
           <option value="PendingIntake">待收案</option>
           <option value="Enrolled">收案</option>
@@ -653,7 +708,7 @@ watch(
       <div class="col-md-4 d-flex flex-wrap justify-content-between align-items-end gap-2">
         <span class="crm-muted">子頁籤：{{ activeTab }} {{ tabHint }}</span>
         <button
-          v-if="caseStaff"
+          v-if="caseStaff && activeTab !== 'case'"
           type="button"
           class="btn btn-sm btn-primary"
           @click="openCreateModal"
@@ -663,7 +718,10 @@ watch(
       </div>
     </div>
 
-    <div v-if="activeTab === 'tracking'" class="row g-2 mb-3 align-items-end crm-tracking-filters">
+    <div
+      v-if="activeTab === 'tracking' || activeTab === 'case'"
+      class="row g-2 mb-3 align-items-end crm-tracking-filters"
+    >
       <div class="col-xl-2 col-md-4 col-sm-6">
         <label class="form-label">病歷號</label>
         <input
@@ -707,7 +765,7 @@ watch(
       </div>
     </div>
 
-    <div v-if="activeTab === 'tracking'" class="mb-3">
+    <div v-if="activeTab === 'tracking' || activeTab === 'case'" class="mb-3">
       <div class="card border-primary mb-2">
         <div class="card-header py-2 bg-light small"><strong>臨床符合條件</strong></div>
         <div class="card-body py-2 small">
@@ -750,28 +808,47 @@ watch(
       </div>
     </div>
 
-    <div :class="activeTab === 'tracking' ? 'card mb-3' : ''">
+    <div :class="activeTab === 'tracking' || activeTab === 'case' ? 'card mb-3' : ''">
       <div
-        v-if="activeTab === 'tracking'"
+        v-if="activeTab === 'tracking' || activeTab === 'case'"
         class="card-header py-2 d-flex justify-content-between align-items-center flex-wrap gap-2"
       >
-        <div>
-          <strong>符合條件清單</strong>
-          <span class="small text-muted ms-2 d-none d-xl-inline">
+        <div class="flex-grow-1 min-w-0">
+          <strong>{{ activeTab === 'tracking' ? '符合條件清單' : '個案清單' }}</strong>
+          <span v-if="activeTab === 'tracking'" class="small text-muted ms-2 d-none d-xl-inline">
             依上方篩選條件列出；是否「符合收案條件」之細部邏輯後續規劃（可銜接規則引擎／HIS）。
           </span>
+          <span v-else class="small text-muted ms-2 d-none d-xl-inline">
+            僅列已收案；臨床／專案收案條件供對照。
+          </span>
         </div>
-        <span class="badge bg-secondary">共 {{ totalCount }} 筆</span>
+        <div class="d-flex align-items-center gap-2 flex-wrap">
+          <button
+            v-if="caseStaff && activeTab === 'case'"
+            type="button"
+            class="btn btn-sm btn-primary"
+            @click="openCreateModal"
+          >
+            手動新增
+          </button>
+          <span class="badge bg-secondary">共 {{ totalCount }} 筆</span>
+        </div>
       </div>
-      <div :class="activeTab === 'tracking' ? 'card-body p-0' : ''">
-        <div v-if="loading" class="text-muted" :class="{ 'p-3': activeTab === 'tracking' }">載入中…</div>
+      <div :class="activeTab === 'tracking' || activeTab === 'case' ? 'card-body p-0' : ''">
+        <div
+          v-if="loading"
+          class="text-muted"
+          :class="{ 'p-3': activeTab === 'tracking' || activeTab === 'case' }"
+        >
+          載入中…
+        </div>
         <div v-else class="table-responsive">
       <table class="table table-sm table-hover align-middle">
         <thead class="table-light">
           <tr v-if="activeTab === 'tracking'">
             <th style="min-width: 8.5rem">
               收案編號
-              <div class="fw-normal small text-muted mt-1">EHR／報告／首頁</div>
+              <div class="fw-normal small text-muted mt-1">EHR／報告／病人首頁</div>
             </th>
             <th>病歷號／姓名</th>
             <th>性別／年齡</th>
@@ -786,10 +863,25 @@ watch(
             <th v-if="caseStaff" class="text-nowrap">回覆狀態</th>
             <th class="text-nowrap">操作</th>
           </tr>
+          <tr v-else-if="activeTab === 'case'">
+            <th style="min-width: 8.5rem">
+              收案編號
+              <div class="fw-normal small text-muted mt-1">EHR／報告／病人首頁</div>
+            </th>
+            <th>病歷號／姓名</th>
+            <th>病人來源<br /><span class="fw-normal small">(門、急、住)</span></th>
+            <th>就診／住院日</th>
+            <th>主治醫師</th>
+            <th style="min-width: 7rem">案號／案件類別</th>
+            <th>收案狀態</th>
+            <th class="text-nowrap">收案時間</th>
+            <th>結案資訊</th>
+            <th style="min-width: 6rem">追蹤註記</th>
+          </tr>
           <tr v-else>
             <th style="min-width: 8.5rem">
               收案編號
-              <div class="fw-normal small text-muted mt-1">EHR／報告／首頁</div>
+              <div class="fw-normal small text-muted mt-1">EHR／報告／病人首頁</div>
             </th>
             <th>病歷號</th>
             <th>姓名</th>
@@ -897,6 +989,92 @@ watch(
                 <span v-else class="text-muted small">—</span>
               </td>
             </template>
+            <template v-else-if="activeTab === 'case'">
+              <td class="small">
+                <div class="text-nowrap fw-medium">{{ c.enrollmentNumber }}</div>
+                <div class="d-flex flex-wrap gap-1 mt-1" role="group" aria-label="外部捷徑">
+                  <template v-for="h in [externalShortcutHrefs(c)]" :key="'ext-' + c.id">
+                    <a
+                      v-if="h.ehr"
+                      class="btn btn-sm btn-outline-primary rounded-circle px-0 crm-ext-round"
+                      :href="h.ehr"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      >EHR</a
+                    >
+                    <button
+                      v-else
+                      type="button"
+                      class="btn btn-sm btn-outline-primary rounded-circle px-0 crm-ext-round"
+                      disabled
+                      title="請設定 __crmConfig.externalUrls.ehr"
+                    >
+                      EHR
+                    </button>
+                    <a
+                      v-if="h.report"
+                      class="btn btn-sm btn-outline-success rounded-circle px-0 crm-ext-round"
+                      :href="h.report"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      >報告</a
+                    >
+                    <button
+                      v-else
+                      type="button"
+                      class="btn btn-sm btn-outline-success rounded-circle px-0 crm-ext-round"
+                      disabled
+                      title="請設定 __crmConfig.externalUrls.report"
+                    >
+                      報告
+                    </button>
+                    <a
+                      v-if="h.patientHome"
+                      class="btn btn-sm btn-outline-info rounded-pill crm-ext-round-wide"
+                      :href="h.patientHome"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      >病人首頁</a
+                    >
+                    <button
+                      v-else
+                      type="button"
+                      class="btn btn-sm btn-outline-info rounded-pill crm-ext-round-wide"
+                      disabled
+                      title="請設定 __crmConfig.externalUrls.patientHome"
+                    >
+                      病人首頁
+                    </button>
+                  </template>
+                </div>
+              </td>
+              <td class="small">
+                <div>{{ c.chartNumber || '—' }}</div>
+                <div class="text-muted">{{ c.patientName || '—' }}</div>
+              </td>
+              <td class="text-center text-nowrap">{{ formatEncounterSourceShort(c.latestEncounterSource) }}</td>
+              <td class="small text-nowrap">{{ formatEncounterPeriod(c) }}</td>
+              <td class="small">{{ formatAttendingPhysician(c) }}</td>
+              <td class="small">
+                <div class="mb-1">
+                  <button
+                    v-if="showCaseManageButton(c)"
+                    type="button"
+                    class="btn btn-link p-0 text-start text-decoration-underline small crm-case-chart-link"
+                    title="開啟個管紀錄"
+                    @click="openCase(c.id)"
+                  >
+                    案號 {{ c.chartNumber?.trim() || c.enrollmentNumber }}
+                  </button>
+                  <span v-else class="text-muted small">案號 {{ c.chartNumber?.trim() || '—' }}</span>
+                </div>
+                <span class="badge badge-program" :class="programBadgeClass(c.programCode)">{{ c.programName }}</span>
+              </td>
+              <td class="small text-nowrap">{{ statusLabel[c.status] ?? c.status }}</td>
+              <td class="small text-nowrap text-muted">{{ c.enrolledAt ? formatDateTimeZh(c.enrolledAt) : '—' }}</td>
+              <td class="small text-break" style="max-width: 9rem">{{ formatCloseInfo(c) }}</td>
+              <td class="small text-break" style="max-width: 10rem">{{ formatTrackingNoteColumn(c) }}</td>
+            </template>
             <template v-else>
               <td class="small">
                 <div class="text-nowrap fw-medium">{{ c.enrollmentNumber }}</div>
@@ -981,7 +1159,7 @@ watch(
         </div>
       </div>
     </div>
-    <p v-if="activeTab !== 'tracking'" class="crm-muted">共 {{ totalCount }} 筆</p>
+    <p v-if="activeTab !== 'tracking' && activeTab !== 'case'" class="crm-muted">共 {{ totalCount }} 筆</p>
 
     <!-- Modal -->
     <div v-if="modalOpen && modalCase" class="modal d-block" tabindex="-1" style="background: rgba(0,0,0,.4)">
@@ -1245,5 +1423,11 @@ watch(
   line-height: 1.15;
   padding: 0 0.35rem !important;
   text-align: center;
+}
+/* 個案清單：案號連結開啟個管紀錄 */
+.crm-case-chart-link {
+  white-space: normal;
+  word-break: break-all;
+  max-width: 10rem;
 }
 </style>

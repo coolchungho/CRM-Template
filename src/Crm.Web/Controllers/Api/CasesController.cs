@@ -34,7 +34,11 @@ public class CasesController : ControllerBase
     {
         var q = _db.Cases.AsNoTracking().Include(c => c.DiseaseProgram).AsQueryable();
         if (diseaseProgramId.HasValue) q = q.Where(c => c.DiseaseProgramId == diseaseProgramId);
-        if (enrolledOnly) q = q.Where(c => c.Status == CaseStatus.Enrolled);
+        if (enrolledOnly)
+        {
+            q = q.Where(c => c.Status == CaseStatus.Enrolled);
+            if (intakeReplyStatus.HasValue) q = q.Where(c => c.IntakeReplyStatus == intakeReplyStatus);
+        }
         else if (intakeReplyStatus.HasValue) q = q.Where(c => c.IntakeReplyStatus == intakeReplyStatus);
         else if (status.HasValue) q = q.Where(c => c.Status == status);
         if (!string.IsNullOrWhiteSpace(chartNumber)) q = q.Where(c => c.ChartNumber != null && c.ChartNumber.Contains(chartNumber));
@@ -68,6 +72,7 @@ public class CasesController : ControllerBase
                 c.DiseaseProgram.Name, c.DiseaseProgram.Code, c.FollowUpFlag, c.FollowUpDate,
                 c.PatientSnapshotJson, c.CreatedAt, c.CaseManagerName, c.FollowUpNote,
                 c.DefaultReportingPhysicianName, c.EnrollingPhysicianName,
+                c.EnrolledAt, c.ClosedAt, c.ClosedReasonCode,
                 c.Encounters.OrderByDescending(e => e.VisitedAt).Select(e => e.Source).FirstOrDefault(),
                 c.Encounters.OrderByDescending(e => e.VisitedAt).Select(e => (DateTime?)e.VisitedAt).FirstOrDefault(),
                 c.Encounters.OrderByDescending(e => e.VisitedAt).Select(e => e.DischargeAt).FirstOrDefault(),
@@ -248,6 +253,9 @@ public class CasesController : ControllerBase
         string? FollowUpNote,
         string? DefaultReportingPhysicianName,
         string? EnrollingPhysicianName,
+        DateTime? EnrolledAt,
+        DateTime? ClosedAt,
+        string? ClosedReasonCode,
         string? LatestEncounterSource,
         DateTime? LatestEncounterVisitedAt,
         DateTime? LatestEncounterDischargeAt,
