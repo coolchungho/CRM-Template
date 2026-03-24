@@ -66,6 +66,27 @@ public class VisitsController : ControllerBase
             v.IntervieweesJson, v.PrimaryCaregiver, v.AssessmentPayloadJson, v.CreatedAt));
     }
 
+    [HttpPatch("{visitId:int}")]
+    [Authorize(Policy = "CaseStaff")]
+    public async Task<IActionResult> Patch(int caseId, int visitId, [FromBody] CreateVisitBody body, CancellationToken ct)
+    {
+        var v = await _db.VisitRecords.FirstOrDefaultAsync(x => x.Id == visitId && x.CrmCaseId == caseId, ct);
+        if (v == null) return NotFound();
+        var userId = User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+        v.VisitDate = body.VisitDate;
+        v.VisitMode = body.VisitMode;
+        v.Phase = body.Phase;
+        v.ScheduleNextFollowUp = body.ScheduleNextFollowUp;
+        v.NextFollowUpAt = body.NextFollowUpAt;
+        v.IntervieweesJson = body.IntervieweesJson;
+        v.PrimaryCaregiver = body.PrimaryCaregiver;
+        v.AssessmentPayloadJson = body.AssessmentPayloadJson;
+        v.ModifiedById = userId;
+        v.ModifiedAt = DateTime.UtcNow;
+        await _db.SaveChangesAsync(ct);
+        return NoContent();
+    }
+
     public record VisitDto(
         int Id,
         DateTime VisitDate,

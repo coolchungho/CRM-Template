@@ -193,8 +193,7 @@ interface EncounterDto {
 }
 
 const caseStaff =
-  typeof window !== 'undefined' &&
-  (window as unknown as { __crmConfig?: { caseStaff?: boolean } }).__crmConfig?.caseStaff === true
+  typeof window !== 'undefined' && window.__crmConfig?.caseStaff === true
 
 const programs = ref<ProgramDto[]>([])
 const cases = ref<CaseRow[]>([])
@@ -241,6 +240,8 @@ const modalEncounters = ref<EncounterDto[]>([])
 const modalTab = ref<'basic' | 'course' | 'visit'>('basic')
 const saving = ref(false)
 const visitFormSaving = ref(false)
+/** 訪視表單：null 為新增，有值為修改該筆 Id */
+const visitEditingId = ref<number | null>(null)
 
 type VisitModeStr = 'InPerson' | 'Phone' | 'Other'
 type VisitPhaseStr = 'PreDischarge' | 'PostDischarge30d' | 'PostDischarge90d' | 'Other'
@@ -418,8 +419,7 @@ function externalShortcutHrefs(c: CaseRow): {
   if (typeof window === 'undefined') {
     return { ehr: null, report: null, patientHome: null }
   }
-  const urls = (window as unknown as { __crmConfig?: { externalUrls?: Record<string, string> } }).__crmConfig
-    ?.externalUrls
+  const urls = window.__crmConfig?.externalUrls
   return {
     ehr: expandExternalUrlTemplate(urls?.ehr ?? '', c),
     report: expandExternalUrlTemplate(urls?.report ?? '', c),
@@ -611,9 +611,8 @@ async function submitCreateCase() {
   }
 }
 
-async function openCase(id: number) {
-  modalOpen.value = true
-  modalTab.value = 'basic'
+/** 載入個案詳情與病程／訪視清單；不變更 modalTab、訪視表單（供儲存收案後同步用） */
+async function fetchAndApplyModalCase(id: number) {
   const d = await fetchJson<CaseDetail>(`/api/cases/${id}`)
   modalCase.value = d
   if (modalCase.value) {
@@ -629,6 +628,12 @@ async function openCase(id: number) {
   modalEncounters.value = await fetchJson<EncounterDto[]>(`/api/cases/${id}/encounters`)
 }
 
+async function openCase(id: number) {
+  modalOpen.value = true
+  modalTab.value = 'basic'
+  await fetchAndApplyModalCase(id)
+}
+
 function closeModal() {
   modalOpen.value = false
   modalCase.value = null
@@ -637,6 +642,7 @@ function closeModal() {
   modalRejectReasonNote.value = ''
   modalVisits.value = []
   modalEncounters.value = []
+  resetVisitForm()
 }
 
 function showCaseManageButton(c: CaseRow) {
@@ -660,6 +666,7 @@ function datetimeLocalToIso(s: string): string | undefined {
 }
 
 function resetVisitForm() {
+  visitEditingId.value = null
   visitForm.value = {
     visitDate: isoToDatetimeLocal(new Date().toISOString()) || '',
     visitMode: 'InPerson',
@@ -677,6 +684,38 @@ function openVisitEditScreen() {
   modalTab.value = 'visit'
 }
 
+const visitModeValues: VisitModeStr[] = ['InPerson', 'Phone', 'Other']
+const visitPhaseValues: VisitPhaseStr[] = [
+  'PreDischarge',
+  'PostDischarge30d',
+  'PostDischarge90d',
+  'Other',
+]
+
+function loadVisitForEdit(v: VisitDto) {
+  visitEditingId.value = v.id
+  visitForm.value = {
+    visitDate: isoToDatetimeLocal(v.visitDate) || '',
+    visitMode: visitModeValues.includes(v.visitMode as VisitModeStr)
+      ? (v.visitMode as VisitModeStr)
+      : 'InPerson',
+    phase: visitPhaseValues.includes(v.phase as VisitPhaseStr)
+      ? (v.phase as VisitPhaseStr)
+      : 'Other',
+    scheduleNextFollowUp: v.scheduleNextFollowUp,
+    nextFollowUpAt: v.nextFollowUpAt ? isoToDatetimeLocal(v.nextFollowUpAt) || '' : '',
+    intervieweesJson: v.intervieweesJson ?? '',
+    primaryCaregiver: v.primaryCaregiver ?? '',
+    assessmentPayloadJson: v.assessmentPayloadJson ?? '',
+  }
+  modalTab.value = 'visit'
+}
+
+function backToCourseFromVisit() {
+  resetVisitForm()
+  modalTab.value = 'course'
+}
+
 async function submitVisitRecord() {
   if (!modalCase.value) return
   visitFormSaving.value = true
@@ -684,23 +723,34 @@ async function submitVisitRecord() {
   try {
     const vd = datetimeLocalToIso(visitForm.value.visitDate) ?? new Date().toISOString()
     const nfu = datetimeLocalToIso(visitForm.value.nextFollowUpAt ?? '')
-    await fetchJson<VisitDto>(`/api/cases/${modalCase.value.id}/visits`, {
-      method: 'POST',
-      body: JSON.stringify({
-        visitDate: vd,
-        visitMode: visitForm.value.visitMode,
-        phase: visitForm.value.phase,
-        scheduleNextFollowUp: visitForm.value.scheduleNextFollowUp,
-        nextFollowUpAt: visitForm.value.scheduleNextFollowUp ? nfu ?? null : null,
-        intervieweesJson: visitForm.value.intervieweesJson.trim() || null,
-        primaryCaregiver: visitForm.value.primaryCaregiver.trim() || null,
-        assessmentPayloadJson: visitForm.value.assessmentPayloadJson.trim() || null,
-      }),
-    })
-    modalVisits.value = await fetchJson<VisitDto[]>(`/api/cases/${modalCase.value.id}/visits`)
+    const payload = {
+      visitDate: vd,
+      visitMode: visitForm.value.visitMode,
+      phase: visitForm.value.phase,
+      scheduleNextFollowUp: visitForm.value.scheduleNextFollowUp,
+      nextFollowUpAt: visitForm.value.scheduleNextFollowUp ? nfu ?? null : null,
+      intervieweesJson: visitForm.value.intervieweesJson.trim() || null,
+      primaryCaregiver: visitForm.value.primaryCaregiver.trim() || null,
+      assessmentPayloadJson: visitForm.value.assessmentPayloadJson.trim() || null,
+    }
+    const cid = modalCase.value.id
+    const editId = visitEditingId.value
+    if (editId != null) {
+      await fetchJson(`/api/cases/${cid}/visits/${editId}`, {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+      })
+    } else {
+      await fetchJson<VisitDto>(`/api/cases/${cid}/visits`, {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      })
+    }
+    modalVisits.value = await fetchJson<VisitDto[]>(`/api/cases/${cid}/visits`)
     modalTab.value = 'course'
+    resetVisitForm()
   } catch (e: unknown) {
-    err.value = e instanceof Error ? e.message : '新增訪視失敗'
+    err.value = e instanceof Error ? e.message : '儲存訪視失敗'
   } finally {
     visitFormSaving.value = false
   }
@@ -799,7 +849,8 @@ async function saveCasePatch() {
       }),
     })
     await loadCases()
-    closeModal()
+    const cid = modalCase.value.id
+    await fetchAndApplyModalCase(cid)
   } catch (e: unknown) {
     err.value = e instanceof Error ? e.message : '儲存失敗'
   } finally {
@@ -1575,16 +1626,30 @@ watch(
                 </button>
               </div>
               <ul class="list-group mb-3">
-                <li v-for="v in modalVisits" :key="v.id" class="list-group-item small">
-                  {{ v.visitDate?.slice(0, 10) }} ｜ {{ v.visitMode }} ｜ {{ v.phase }}
-                  <pre class="mb-0 mt-1 small">{{ v.assessmentPayloadJson }}</pre>
+                <li
+                  v-for="v in modalVisits"
+                  :key="v.id"
+                  class="list-group-item small d-flex flex-wrap justify-content-between gap-2 align-items-start"
+                >
+                  <div class="flex-grow-1 min-w-0">
+                    {{ v.visitDate?.slice(0, 10) }} ｜ {{ v.visitMode }} ｜ {{ v.phase }}
+                    <pre class="mb-0 mt-1 small">{{ v.assessmentPayloadJson }}</pre>
+                  </div>
+                  <button
+                    v-if="caseStaff"
+                    type="button"
+                    class="btn btn-sm btn-outline-secondary flex-shrink-0"
+                    @click="loadVisitForEdit(v)"
+                  >
+                    修改
+                  </button>
                 </li>
                 <li v-if="!modalVisits.length" class="list-group-item text-muted">尚無訪視資料</li>
               </ul>
             </div>
 
             <div v-show="modalTab === 'visit'">
-              <h6 class="mb-3">訪視紀錄 — 新增</h6>
+              <h6 class="mb-3">訪視紀錄 — {{ visitEditingId != null ? '修改' : '新增' }}</h6>
               <p class="small text-muted mb-3">
                 收案編號 {{ modalCase.enrollmentNumber }}
                 <span v-if="modalCase.chartNumber">｜ 病歷號 {{ modalCase.chartNumber }}</span>
@@ -1653,7 +1718,9 @@ watch(
                 </div>
               </div>
               <div class="d-flex flex-wrap gap-2 mt-3">
-                <button type="button" class="btn btn-outline-secondary btn-sm" @click="modalTab = 'course'">返回病程紀錄</button>
+                <button type="button" class="btn btn-outline-secondary btn-sm" @click="backToCourseFromVisit">
+                  返回病程紀錄
+                </button>
                 <button
                   v-if="caseStaff"
                   type="button"
@@ -1661,7 +1728,13 @@ watch(
                   :disabled="visitFormSaving"
                   @click="submitVisitRecord"
                 >
-                  {{ visitFormSaving ? '儲存中…' : '儲存訪視紀錄' }}
+                  {{
+                    visitFormSaving
+                      ? '儲存中…'
+                      : visitEditingId != null
+                        ? '儲存修改'
+                        : '儲存訪視紀錄'
+                  }}
                 </button>
               </div>
             </div>
@@ -1669,10 +1742,11 @@ watch(
           <div class="modal-footer">
             <button type="button" class="btn btn-secondary" @click="closeModal">關閉</button>
             <button
-              v-if="modalTab === 'basic'"
+              v-show="modalTab !== 'visit'"
               type="button"
               class="btn btn-primary"
               :disabled="saving"
+              title="儲存收案基本資料欄位；不會關閉視窗，亦不影響訪視草稿（請至訪視分頁儲存訪視）"
               @click="saveCasePatch"
             >
               儲存收案基本資料
