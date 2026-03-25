@@ -5,6 +5,8 @@
 
 **實作策略**：**先合後分** — 開發／PoC 階段 **單一宿主、同源 `/api`**；上線前再切 **Web + Api 獨立站台**（CORS + JWT + `ApiBaseUrl`）。技術為 **Razor Pages**、**Vue 3（TypeScript）**、**EF Core + SQL Server**。HIS／通知深度串接列 Phase 2。
 
+**OpenSpec**：可驗收的行為需求以 **`openspec/specs/<capability>/spec.md`** 為準（SHALL／MUST、GIVEN／WHEN／THEN）；專案脈絡見 **`openspec/project.md`**。本 PRD 仍供敘事、欄位與 **`docs`** 截圖對照。若敘述與 OpenSpec 衝突，應以 **`openspec/changes/`** 提案（Delta）更新規格並歸檔後，同步修訂本文件。
+
 ---
 
 ## 1. 目標、現況痛點與設計原則
